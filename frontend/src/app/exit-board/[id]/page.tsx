@@ -47,7 +47,7 @@ export default function ListingDetailPage() {
   };
 
   const handleCopyContact = () => {
-    if (listing) {
+    if (listing?.contact) {
       navigator.clipboard.writeText(listing.contact);
       setCopySuccess(true);
       setTimeout(() => setCopySuccess(false), 2000);
@@ -171,14 +171,25 @@ export default function ListingDetailPage() {
 
         <div className="section">
           <h3>Contact</h3>
-          <p className="flag-meta">{listing.contact}</p>
-          <button
-            className="button"
-            onClick={handleCopyContact}
-            style={{ marginTop: "8px" }}
-          >
-            {copySuccess ? "Copied!" : "Copy contact info"}
-          </button>
+          {listing.contact ? (
+            <>
+              <p className="flag-meta">{listing.contact}</p>
+              <button
+                className="button"
+                onClick={handleCopyContact}
+                style={{ marginTop: "8px" }}
+              >
+                {copySuccess ? "Copied!" : "Copy contact info"}
+              </button>
+            </>
+          ) : (
+            <p>
+              <Link href="/auth/sign-in" className="inline-link">
+                Sign in
+              </Link>{" "}
+              to see how to reach this renter.
+            </p>
+          )}
         </div>
 
         <div className="section">

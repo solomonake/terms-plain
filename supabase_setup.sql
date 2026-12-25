@@ -46,6 +46,15 @@ CREATE POLICY "Allow anonymous and authenticated users to read active listings"
   TO anon, authenticated
   USING (status = 'active');
 
+-- An owner can also read their own hidden listings. Postgres checks this rule
+-- on the changed row, so without it an owner could not hide a listing.
+DROP POLICY IF EXISTS "Allow users to read their own listings" ON public.exit_listings;
+CREATE POLICY "Allow users to read their own listings"
+  ON public.exit_listings
+  FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);
+
 -- Policy 2: INSERT - Allow authenticated users to insert with their own user_id
 CREATE POLICY "Allow authenticated users to insert their own listings"
   ON public.exit_listings
@@ -69,7 +78,15 @@ CREATE POLICY "Allow users to delete their own listings"
   USING (auth.uid() = user_id);
 
 -- Grant permissions
-GRANT SELECT ON public.exit_listings TO anon, authenticated;
+-- Signed-out visitors can browse, but not read who posted a listing or how to
+-- reach them. Row rules cannot hide a column, so this is a column grant.
+-- Supabase gives anon every new table by default, hence the REVOKE.
+REVOKE ALL ON public.exit_listings FROM anon;
+GRANT SELECT (
+  id, created_at, city, state, neighborhood, rent, deposit, lease_end_date,
+  earliest_move_in_date, beds_baths, housing_type, description, reason, status
+) ON public.exit_listings TO anon;
+GRANT SELECT ON public.exit_listings TO authenticated;
 GRANT INSERT ON public.exit_listings TO authenticated;
 GRANT UPDATE ON public.exit_listings TO authenticated;
 GRANT DELETE ON public.exit_listings TO authenticated;
