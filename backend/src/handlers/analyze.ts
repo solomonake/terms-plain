@@ -4,6 +4,7 @@ import { isEmpty } from "../utils/validation";
 import { safeTrim } from "../utils/safeTrim";
 import { detectFlags } from "../detectFlags";
 import { generateAnalyzeSummary } from "../ai/gemini";
+import { answerUnavailable } from "./unavailable";
 
 const MAX_LEASE_CHARS = 20000;
 
@@ -18,14 +19,7 @@ export async function analyzeHandler(req: Request, res: Response) {
 
   const flags = detectFlags(trimmedText);
 
-  const fallbackSummaryBullets = [
-    "Early termination may result in fees if you leave before the lease term ends.",
-    "Automatic renewal applies unless you provide advance written notice.",
-    "You may be responsible for minor repairs under a specified dollar amount.",
-    "Security deposit return timelines and conditions are specified in your lease.",
-  ];
-
-  let summaryBullets = fallbackSummaryBullets;
+  let summaryBullets: string[];
   try {
     summaryBullets = await generateAnalyzeSummary({
       text: trimmedText,
@@ -33,10 +27,7 @@ export async function analyzeHandler(req: Request, res: Response) {
     });
     console.log("Gemini summary OK (bullets):", summaryBullets.length);
   } catch (err) {
-    console.warn(
-      "Gemini summary generation failed. Using fallback bullets.",
-      err
-    );
+    return answerUnavailable(res, "/analyze", err);
   }
 
   const response: AnalyzeResponse = {

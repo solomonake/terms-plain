@@ -16,8 +16,6 @@ vi.mock("@google/genai", () => ({
 
 import routes from "./routes";
 
-const FALLBACK_BULLET_COUNT = 4;
-
 // JSON parsing and route mounting only, with a fresh app per request. The
 // full app (CORS, rate limit, error handler) is covered in
 // app.inputHardening.test.ts.
@@ -122,33 +120,6 @@ describe("POST /analyze over HTTP with the Gemini call stubbed", () => {
     expect(generateContent).not.toHaveBeenCalled();
   });
 
-  // Current behavior, not an endorsement: when the AI call fails the route
-  // still answers 200 with fixed generic bullets and no failure status.
-  // SOL-18 proposes replacing this with an explicit unavailable state.
-  it("currently answers 200 with fixed fallback bullets when the AI call fails", async () => {
-    generateContent.mockRejectedValueOnce(new Error("stubbed outage"));
-
-    const response = await request(createApp())
-      .post("/analyze")
-      .send({ text: sampleLease("ai-failure") });
-
-    expect(response.status).toBe(200);
-    expect(response.body.summaryBullets).toHaveLength(FALLBACK_BULLET_COUNT);
-    expect(response.body.flags.length).toBeGreaterThan(0);
-    expect(generateContent).toHaveBeenCalledTimes(1);
-  });
-
-  it("currently uses the same fallback when the AI returns text that is not JSON", async () => {
-    generateContent.mockResolvedValueOnce({ text: "Sorry, I cannot help." });
-
-    const response = await request(createApp())
-      .post("/analyze")
-      .send({ text: sampleLease("not-json") });
-
-    expect(response.status).toBe(200);
-    expect(response.body.summaryBullets).toHaveLength(FALLBACK_BULLET_COUNT);
-  });
-
   it("pads a short fenced AI answer up to three bullets", async () => {
     generateContent.mockResolvedValueOnce({
       text: '```json\n{"summaryBullets": ["Rent is $1,000 per month."]}\n```',
@@ -194,6 +165,86 @@ describe("POST /analyze over HTTP with the Gemini call stubbed", () => {
       expect(response.status).toBe(400);
       expect(response.body).toEqual({ error: "Lease text is required." });
     }
+    expect(generateContent).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  { path: "/analyze", body: (lease: string) => ({ text: lease }) },
+  { path: "/explain", body: (lease: string) => ({ clause: lease }) },
+  {
+    path: "/qa",
+    body: (lease: string) => ({ question: "Can I leave early?", text: lease }),
+  },
+])("POST $path when there is no AI answer", ({ path, body }) => {
+  let originalKey: string | undefined;
+
+  beforeEach(() => {
+    originalKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = "fake-key-for-tests";
+    generateContent.mockReset();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    if (originalKey === undefined) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = originalKey;
+    }
+    vi.restoreAllMocks();
+  });
+
+  // The whole body is compared, so no lease statement can ride along.
+  const expectUnavailable = (response: { status: number; body: unknown }) => {
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      error:
+        "We could not read your lease right now, so there is no result to show. Please try again in a few minutes.",
+    });
+  };
+
+  it("answers 503 when the AI call fails, then works on the next try", async () => {
+    const app = createApp();
+    const payload = body(sampleLease(`outage ${path}`));
+    generateContent.mockRejectedValueOnce(new Error("stubbed outage"));
+
+    expectUnavailable(await request(app).post(path).send(payload));
+
+    generateContent.mockResolvedValueOnce(
+      geminiJson({
+        summaryBullets: ["One.", "Two.", "Three."],
+        explanation: "Example.",
+        keyPoints: ["One.", "Two."],
+        questionsToAsk: ["One?", "Two?"],
+        answer: "Example.",
+        confidence: "low",
+        basedOn: ["Rent is $1,000 per month"],
+      })
+    );
+    const retry = await request(app).post(path).send(payload);
+    expect(retry.status).toBe(200);
+  });
+
+  it("answers 503 when the AI returns text that is not JSON", async () => {
+    generateContent.mockResolvedValueOnce({ text: "Sorry, I cannot help." });
+
+    expectUnavailable(
+      await request(createApp())
+        .post(path)
+        .send(body(sampleLease(`not-json ${path}`)))
+    );
+  });
+
+  it("answers 503 when no API key is set", async () => {
+    delete process.env.GEMINI_API_KEY;
+
+    expectUnavailable(
+      await request(createApp())
+        .post(path)
+        .send(body(sampleLease(`no-key ${path}`)))
+    );
     expect(generateContent).not.toHaveBeenCalled();
   });
 });
