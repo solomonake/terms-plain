@@ -41,5 +41,18 @@ DO $$
 BEGIN
   ASSERT (SELECT contact FROM public.exit_listings) = 'renter@example.com', 'signed-in readers can see contact';
 END $$;
+
+-- The owner hides their listing. Someone else cannot.
+SET test.user_id = '00000000-0000-0000-0000-000000000002';
+UPDATE public.exit_listings SET status = 'deleted';
+SET test.user_id = '00000000-0000-0000-0000-000000000001';
+DO $$ BEGIN
+  ASSERT (SELECT status FROM public.exit_listings) = 'active', 'another person cannot hide a listing';
+END $$;
+UPDATE public.exit_listings SET status = 'deleted';
+SET test.user_id = '00000000-0000-0000-0000-000000000002';
+DO $$ BEGIN
+  ASSERT (SELECT count(*) FROM public.exit_listings) = 0, 'a hidden listing is not shown to other people';
+END $$;
 RESET ROLE;
 SELECT 'exit board access checks passed' AS result;

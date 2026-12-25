@@ -46,6 +46,15 @@ CREATE POLICY "Allow anonymous and authenticated users to read active listings"
   TO anon, authenticated
   USING (status = 'active');
 
+-- An owner can also read their own hidden listings. Postgres checks this rule
+-- on the changed row, so without it an owner could not hide a listing.
+DROP POLICY IF EXISTS "Allow users to read their own listings" ON public.exit_listings;
+CREATE POLICY "Allow users to read their own listings"
+  ON public.exit_listings
+  FOR SELECT
+  TO authenticated
+  USING (auth.uid() = user_id);
+
 -- Policy 2: INSERT - Allow authenticated users to insert with their own user_id
 CREATE POLICY "Allow authenticated users to insert their own listings"
   ON public.exit_listings
