@@ -1,123 +1,84 @@
 # Termsplain
 
-**Understand your lease before it costs you — and leave early if you need to.**
+Paste a lease. See the clauses that could cost you, in plain words, with the
+exact line each one comes from.
 
-Termsplain is a consumer-first app that explains leases and contracts in plain English, highlights potentially costly or restrictive clauses, and helps people make informed decisions before they get stuck in agreements they don’t fully understand.
+**[Try it](https://www.termsplain.com)** · [Backend notes](backend/README.md) · [Accessibility](ACCESSIBILITY.md)
 
-Most lease tools are built for landlords, enterprises, or legal teams. Termsplain is built for everyday people.
+![The Termsplain home page showing a late fee clause and what it means](docs/home.png)
 
----
+Termsplain explains leases to renters. It does not give legal advice, and it
+does not say whether a clause is legal.
 
-## 🎯 The Problem
+## If the AI fails, it says so
 
-Most people sign leases without fully understanding:
-- Hidden or unusual fees
-- Early termination penalties
-- Automatic renewals
-- Subleasing restrictions
-- Fine print that only matters when it’s too late
+People may act on what this app tells them about a lease, so a made-up answer
+is worse than no answer.
 
-Breaking a lease can cost thousands, and existing tools are either too complex, too expensive, or designed for businesses — not individuals.
+- **No sample results.** If the AI cannot be reached or sends back nothing useful, the app answers with an error and asks you to try again. It never fills the gap with sample text.
+- **Quotes are checked.** When an answer says which part of the lease it used, the server looks for those words in the lease. Quotes that are not there are dropped, and an answer with no real quote is not shown.
+- **This does not prove an answer is right.** The AI can still misread a real quote. The page shows the words from the lease around it so you can check.
+- **Risk flags do not come from the AI.** Ten written rules in [`flags.ts`](backend/src/flags.ts) look for things like early exit fees, automatic renewal and notice periods. Each flag shows the text that set it off.
 
----
+The tests for this are in [`routes.http.test.ts`](backend/src/routes.http.test.ts)
+and [`gemini.grounding.test.ts`](backend/src/ai/gemini.grounding.test.ts).
 
-## 💡 The Solution
+## What it does
 
-Termsplain helps users:
-- Upload a lease or contract
-- Receive a **plain-English explanation** of what it actually says
-- See **risk flags** for clauses that may be costly or restrictive
-- Ask questions like “What does this mean?” or “What happens if I leave early?”
-- Find a potential way out by listing a lease for takeover if needed
+- **Analyze:** paste a lease, get a short summary and the risk flags, then ask questions about it.
+- **Explain:** paste one clause, get its meaning and questions to ask your landlord.
+- **Exit Board:** signed-in renters can post a lease they want someone to take over.
 
-The goal is clarity, not legal advice.
+## Run it
 
----
+You need Node 20. Start the backend in one terminal:
 
-## 🧠 How It Works (High Level)
+```sh
+cd backend
+npm ci
+npm run dev
+```
 
-Termsplain uses a hybrid approach:
+Start the site in a second terminal:
 
-### 1. Text Extraction (Deterministic)
-- Convert lease PDFs to text
-- Split documents into logical sections (rent, fees, termination, renewal)
-- Detect obvious patterns using rules and keyword matching
+```sh
+cd frontend
+npm ci
+npm run dev
+```
 
-### 2. Analysis & Explanation (AI-assisted)
-- Use Gemini to:
-  - Explain clauses in plain English
-  - Answer user questions based only on provided text
-  - Highlight commonly risky patterns using cautious language
+The backend listens on http://localhost:4000 and the site opens at
+http://localhost:3000.
 
-Gemini is used as an **explanation and reasoning layer**, not a legal authority.
+It runs without any keys, but the AI answers will say they are unavailable. To
+turn them on, put `GEMINI_API_KEY=your_key` in `backend/.env`. The Exit Board
+needs a Supabase project, described in [frontend/README.md](frontend/README.md).
 
-### 3. User Interface
-- Highlight text → “Explain this”
-- Simple summaries instead of dashboards
-- Optional lease exit board to connect users
+## Test it
 
----
+```sh
+cd backend
+npm test
+```
 
-## 🚧 MVP Scope (Strict)
+The backend tests replace the AI with a stand-in, so they need no key and cost
+nothing. They show how the app treats good and bad answers from the AI. They
+do not measure how good the real AI's answers are.
 
-The first version of Termsplain will:
+## How it is built
 
-- Explain lease clauses in plain English  
-- Flag common risk patterns (informational only)  
-- Allow users to highlight clauses and ask questions  
-- Provide a simple lease exit board (connection only)
+| Folder | What is in it |
+|---|---|
+| `frontend/` | The site: Next.js and React |
+| `backend/` | The API: Express and TypeScript. It holds the flag rules, the Gemini calls and the checks on what comes back |
+| `supabase_setup.sql` | The Exit Board table and who may read or change it |
 
-### Explicitly out of scope for MVP:
-- Legal advice or legal determinations
-- Declaring clauses illegal or unenforceable
-- Automated lease transfers
-- Landlord or property-management tools
-- Enterprise dashboards or portfolio views
+## What is not done
 
-If a feature helps landlords more than tenants, it does not ship.
+- You paste text. There is no PDF upload.
+- Leases over 20,000 characters are cut off without a notice.
+- No one has yet measured how often the AI's explanations are right.
 
----
+## Licence
 
-## ⚖️ Legal & Safety Boundaries
-
-Termsplain does **not** provide legal advice.
-
-All explanations:
-- Use non-authoritative language (“may”, “often”, “commonly”)
-- Are based only on the provided lease text
-- Clearly state when something is not specified
-
-Lease transfers are subject to landlord approval and existing lease terms.  
-Termsplain only connects users and does not execute or approve transfers.
-
----
-
-## 🗂️ Project Structure
-
-termsplain/
-├── frontend/ # Web app (initial focus)
-├── backend/ # API, text processing, AI calls
-├── mobile/ # Mobile app (later)
-├── docs/ # Notes, prompts, planning
-└── README.md
-
----
-
-## 🛠️ Tech Stack (Planned)
-
-- Frontend: React / Next.js
-- Backend: Node.js or Python
-- AI: Gemini (analysis + explanations), hybrid with rules
-- Deployment: TBD
-
----
-
-## 🚀 Status
-
-Early development / MVP build.
-
----
-
-## 🌐 Domain
-
-https://termsplain.com
+[MIT](LICENSE)
