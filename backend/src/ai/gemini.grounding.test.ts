@@ -82,8 +82,12 @@ describe("generateLeaseQa", () => {
 
     const result = await generateLeaseQa({ question: "Can I leave early?", text });
 
-    expect(result.confidence).toBe("high");
-    expect(result.basedOn).toHaveLength(2);
+    // A matching quote does not prove the answer, so the AI's "high" is not shown.
+    expect(result.confidence).toBe("medium");
+    expect(result.basedOn).toEqual([
+      "An early termination fee of two months rent applies.",
+      "Tenant\u2019s pets are allowed.",
+    ]);
   });
 
   it("drops a quote that is not in the lease", async () => {
@@ -133,7 +137,53 @@ describe("generateLeaseQa", () => {
       text: "Office hours are 9\u20135 daily.",
     });
 
-    expect(result.basedOn).toEqual(["Office hours are 9-5 daily"]);
+    expect(result.basedOn).toEqual(["Office hours are 9\u20135 daily."]);
+  });
+
+  it("shows the whole sentence, so a quote cannot leave out a \"not\"", async () => {
+    reply({ answer: "Yes.", confidence: "high", basedOn: ["leave before the end of the lease term"] });
+
+    const result = await generateLeaseQa({
+      question: "Can I go early?",
+      text: "Rent is due monthly. Tenant must not leave before the end of the lease term. Pets are fine.",
+    });
+
+    expect(result.basedOn).toEqual(["Tenant must not leave before the end of the lease term."]);
+  });
+
+  it("accepts a real quote longer than 120 characters", async () => {
+    const long =
+      "The tenant shall give the landlord written notice of any intention to end this agreement at least thirty days before the final day of the month in question";
+    reply({ answer: "Thirty days.", confidence: "medium", basedOn: [long] });
+
+    const result = await generateLeaseQa({ question: "How much notice?", text: `${long}. Rent is due.` });
+
+    expect(result.basedOn).toEqual([`${long}.`]);
+  });
+
+  it("shortens a very long sentence around the quote", async () => {
+    reply({ answer: "Yes.", confidence: "medium", basedOn: ["cats are allowed inside the home"] });
+
+    const filler = "and so on ".repeat(100);
+    const result = await generateLeaseQa({
+      question: "Are cats fine?",
+      text: `${filler}cats are allowed inside the home ${filler}`,
+    });
+
+    expect(result.basedOn[0]).toContain("cats are allowed inside the home");
+    expect(result.basedOn[0].length).toBeLessThan(400);
+    expect(result.basedOn[0]).toMatch(/^\u2026.*\u2026$/);
+  });
+
+  it.each(["Security deposit: $500.", "Rent: $1,200/month"])("accepts the short quote %j", async (quote) => {
+    reply({ answer: "See the lease.", confidence: "medium", basedOn: [quote] });
+
+    const result = await generateLeaseQa({
+      question: `Short ${quote}`,
+      text: "Security deposit: $500. Rent: $1,200/month",
+    });
+
+    expect(result.basedOn).toEqual([quote]);
   });
 
   it("does not raise the AI's confidence on questions about leaving early", async () => {
