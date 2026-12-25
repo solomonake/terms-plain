@@ -137,7 +137,7 @@ Answer using ONLY the provided lease text.
 If the lease text explicitly answers the question, confidence MUST be "high".
 If partially answered, "medium".
 If not answered, answer must be "Not specified in the text provided." and confidence "low".
-basedOn MUST contain 1-3 short snippets copied word for word from the lease text (<=120 chars each).
+basedOn MUST contain 1-3 snippets copied word for word from the lease text (at least 4 words, at most 120 characters each).
 If not answered, basedOn MUST be an empty list.
 
 LEASE TEXT:
@@ -171,20 +171,30 @@ const asTextList = (value: unknown, maxChars: number): string[] =>
     .filter(Boolean)
     .map((item) => (item.length > maxChars ? item.slice(0, maxChars).trim() : item));
 
-// Same words, ignoring case, line breaks, quote style and outer punctuation.
+// Same words, ignoring case, line breaks, quote and dash style, and outer punctuation.
 const forComparison = (value: string) =>
   value
     .toLowerCase()
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
     .replace(/\s+/g, " ")
     .replace(/^[\s"'.\u2026]+|[\s"'.\u2026]+$/g, "");
 
+// "the" or "Rent" is in every lease, so a source that short proves nothing.
+const MIN_QUOTE_WORDS = 4;
+
 const isQuoteFrom = (text: string) => {
-  const source = forComparison(text);
+  const source = ` ${forComparison(text)} `;
   return (quote: string) => {
     const wanted = forComparison(quote);
-    return wanted !== "" && source.includes(wanted);
+    if (wanted.split(" ").length < MIN_QUOTE_WORDS) return false;
+    // Whole words only: "able to leave" is not a quote from "unable to leave".
+    for (let at = source.indexOf(wanted); at !== -1; at = source.indexOf(wanted, at + 1)) {
+      const around = source[at - 1] + source[at + wanted.length];
+      if (!/[\p{L}\p{N}]/u.test(around)) return true;
+    }
+    return false;
   };
 };
 
@@ -286,6 +296,9 @@ export async function generateExplainClause(
   return normalized;
 }
 
+export const NOT_FOUND_ANSWER =
+  "We could not find an answer to this in the text you pasted.";
+
 export async function generateLeaseQa(
   args: LeaseQaArgs
 ): Promise<{ answer: string; confidence: "low" | "medium" | "high"; basedOn: string[] }> {
@@ -333,13 +346,13 @@ export async function generateLeaseQa(
   }
 
   // A source is shown to the renter as a quote from their lease, so it has to
-  // be one. An answer with no real quote behind it is a guess: say "low".
+  // be one. An answer with no real quote behind it is a guess: do not show it.
   const basedOn = asTextList(parsed.basedOn, 120)
     .filter(isQuoteFrom(args.text))
     .slice(0, 5);
 
   const finalResponse = {
-    answer: answer.slice(0, 900).trim(),
+    answer: basedOn.length > 0 ? answer.slice(0, 900).trim() : NOT_FOUND_ANSWER,
     confidence: basedOn.length > 0 ? asConfidence(parsed.confidence) : ("low" as const),
     basedOn,
   };

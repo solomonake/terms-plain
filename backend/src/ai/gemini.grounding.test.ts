@@ -13,6 +13,7 @@ import {
   generateAnalyzeSummary,
   generateExplainClause,
   generateLeaseQa,
+  NOT_FOUND_ANSWER,
 } from "./gemini";
 
 const reply = (payload: unknown) =>
@@ -97,7 +98,7 @@ describe("generateLeaseQa", () => {
     expect(result.basedOn).toEqual(["Rent is $1,000 per month."]);
   });
 
-  it("lowers confidence and shows no source when no quote is in the lease", async () => {
+  it("does not show an answer when no quote is in the lease", async () => {
     reply({
       answer: "You must pay a deposit.",
       confidence: "high",
@@ -107,10 +108,32 @@ describe("generateLeaseQa", () => {
     const result = await generateLeaseQa({ question: "Is there a deposit?", text });
 
     expect(result).toEqual({
-      answer: "You must pay a deposit.",
+      answer: NOT_FOUND_ANSWER,
       confidence: "low",
       basedOn: [],
     });
+  });
+
+  it.each(["the", "Rent", "Rent is", "ent is $1,000 per month"])(
+    "does not accept %j as a source",
+    async (source) => {
+      reply({ answer: "You can leave any time for free.", confidence: "high", basedOn: [source] });
+
+      const result = await generateLeaseQa({ question: `Can I leave? ${source}`, text });
+
+      expect(result).toEqual({ answer: NOT_FOUND_ANSWER, confidence: "low", basedOn: [] });
+    }
+  );
+
+  it("accepts a real quote typed with a different dash", async () => {
+    reply({ answer: "9 to 5.", confidence: "high", basedOn: ["Office hours are 9-5 daily"] });
+
+    const result = await generateLeaseQa({
+      question: "When is the office open?",
+      text: "Office hours are 9\u20135 daily.",
+    });
+
+    expect(result.basedOn).toEqual(["Office hours are 9-5 daily"]);
   });
 
   it("does not raise the AI's confidence on questions about leaving early", async () => {
