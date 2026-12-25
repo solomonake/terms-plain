@@ -27,7 +27,9 @@ decide who can do what:
 
 - Anyone can browse active listings.
 - You must sign in to post, and you can only change or delete your own.
-- Deleting a listing does not work yet: the database refuses it. The fix is in pull request 7.
+- Deleting hides a listing. The row stays, marked `deleted`. This needs the
+  "read their own listings" rule in `supabase_setup.sql`. Without it the
+  database refuses.
 
 Listings are posted by users and are not checked by anyone.
 

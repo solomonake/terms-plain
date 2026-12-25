@@ -17,7 +17,7 @@ is worse than no answer.
 
 - **No sample results.** If the AI cannot be reached or sends back nothing useful, the app answers with an error and asks you to try again. It never fills the gap with sample text.
 - **Quotes are checked.** When an answer says which part of the lease it used, the server looks for those words in the lease. Quotes that are not there are dropped, and an answer with no real quote is not shown.
-- **This does not prove an answer is right.** The AI can still misread a real quote. The quote is there so you can check.
+- **This does not prove an answer is right.** The AI can still misread a real quote. The page shows the full sentence from the lease so you can check.
 - **Risk flags do not come from the AI.** Ten written rules in [`flags.ts`](backend/src/flags.ts) look for things like early exit fees, automatic renewal and notice periods. Each flag shows the text that set it off.
 
 The tests for this are in [`routes.http.test.ts`](backend/src/routes.http.test.ts)
