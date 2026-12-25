@@ -27,7 +27,7 @@ decide who can do what:
 
 - Anyone can browse active listings.
 - You must sign in to post, and you can only change or delete your own.
-- Deleting hides a listing. The row stays, marked `deleted`.
+- Deleting a listing does not work yet: the database refuses it. The fix is in pull request 7.
 
 Listings are posted by users and are not checked by anyone.
 

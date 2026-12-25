@@ -60,8 +60,7 @@ Analyze full lease text and return red/yellow/green flags.
 ```json
 {
   "summaryBullets": [
-    "Early termination may result in fees if you leave before the lease term ends.",
-    "Automatic renewal applies unless you provide advance written notice."
+    "You pay a fee if you end the lease early without cause."
   ],
   "flags": [
     {
@@ -132,11 +131,10 @@ Answer a question based on provided lease text.
 **Response 200:**
 ```json
 {
-  "answer": "Based on the lease text you provided, early termination appears to be permitted but may involve a financial penalty...",
+  "answer": "Yes, but you would pay a fee of two months rent.",
   "confidence": "medium",
   "basedOn": [
-    "Early termination clause mentioning fees",
-    "Notice requirements section"
+    "An early termination fee of two months rent applies."
   ]
 }
 ```
