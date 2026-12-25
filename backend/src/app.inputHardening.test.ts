@@ -213,7 +213,15 @@ describe("request validation on the real app", () => {
 
   it("still serves a valid request after a run of rejected ones", async () => {
     generateContent.mockResolvedValue(
-      geminiJson({ summaryBullets: ["One.", "Two.", "Three."] })
+      geminiJson({
+        summaryBullets: ["One.", "Two.", "Three."],
+        explanation: "Example.",
+        keyPoints: ["One."],
+        questionsToAsk: ["One?"],
+        answer: "Example.",
+        confidence: "low",
+        basedOn: [],
+      })
     );
 
     await request(server).post("/analyze").send({ text: 123 });
