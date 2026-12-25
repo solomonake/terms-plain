@@ -19,7 +19,7 @@ Server runs on `http://localhost:4000`
 
 ## Environment Variables
 
-Create a `.env` file based on `.env.example` and set your Gemini key:
+Without a key the server runs, but `/analyze`, `/explain` and `/qa` answer 503. To turn on the AI, create `backend/.env` with your Gemini key:
 
 ```bash
 GEMINI_API_KEY=your_key_here
