@@ -206,6 +206,6 @@ All trimming is character-based (not word-based) and occurs after `.trim()` is a
 - If Gemini is unavailable or the key is missing, the API answers 503. It never returns example text as a result
 - Rate limit: 30 requests/minute per IP in dev
 - Gemini responses are cached in-memory for 10 minutes and reset on server restart
-- Designed to support Gemini integration later without refactoring
+- `/qa` only returns a source in `basedOn` if it appears word for word in the lease text. With no such source, `confidence` is `low`
 - CORS always accepts the live site (`https://www.termsplain.com`, `https://termsplain.com`, `https://terms-plain.vercel.app`). `FRONTEND_URL` adds one origin or a comma-separated list; when it is unset, `http://localhost:3000` is accepted instead.
 - JSON body limit: 2MB

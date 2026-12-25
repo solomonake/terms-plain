@@ -120,7 +120,7 @@ describe("POST /analyze over HTTP with the Gemini call stubbed", () => {
     expect(generateContent).not.toHaveBeenCalled();
   });
 
-  it("pads a short fenced AI answer up to three bullets", async () => {
+  it("returns a short fenced AI answer as it is", async () => {
     generateContent.mockResolvedValueOnce({
       text: '```json\n{"summaryBullets": ["Rent is $1,000 per month."]}\n```',
     });
@@ -132,8 +132,6 @@ describe("POST /analyze over HTTP with the Gemini call stubbed", () => {
     expect(response.status).toBe(200);
     expect(response.body.summaryBullets).toEqual([
       "Rent is $1,000 per month.",
-      "Not specified in the text provided.",
-      "Not specified in the text provided.",
     ]);
   });
 

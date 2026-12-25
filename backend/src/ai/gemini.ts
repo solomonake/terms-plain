@@ -41,7 +41,7 @@ const summarySchema = {
     summaryBullets: {
       type: "array",
       items: { type: "string" },
-      minItems: 3,
+      minItems: 1,
       maxItems: 6,
     },
   },
@@ -56,13 +56,12 @@ const explainSchema = {
     keyPoints: {
       type: "array",
       items: { type: "string" },
-      minItems: 2,
+      minItems: 1,
       maxItems: 6,
     },
     questionsToAsk: {
       type: "array",
       items: { type: "string" },
-      minItems: 2,
       maxItems: 6,
     },
   },
@@ -78,7 +77,6 @@ const qaSchema = {
     basedOn: {
       type: "array",
       items: { type: "string" },
-      minItems: 1,
       maxItems: 5,
     },
   },
@@ -108,7 +106,7 @@ DETECTED FLAGS:
 ${flagLines}
 
 TASK:
-Generate 3–6 short summary bullets (max 140 chars each) explaining the most important points for a renter.
+Generate up to 6 short summary bullets (max 140 chars each) explaining the most important points for a renter.
 Return JSON only.`;
 };
 
@@ -118,16 +116,8 @@ You are not a lawyer and you do not give legal advice.
 Only use the provided clause text.
 If something is not specified in the text, say: "Not specified in the text provided."
 Do not mention AI or tools.
-You MUST fill keyPoints and questionsToAsk using only the clause text provided.
-Do NOT output "Not specified in the text provided." unless the clause truly lacks the requested info.
-keyPoints must include:
-1) notice method requirement (written notice)
-2) notice timing (60 days before end)
-3) renewal length (12 months)
-questionsToAsk should be practical and clause-grounded:
-- "How must written notice be delivered (email, mail, certified)?"
-- "What happens if I miss the 60-day deadline?"
-- "Can I switch to month-to-month instead of a new 12-month term?"
+keyPoints: up to 6 short points that the clause itself states. Do not add terms it does not state.
+questionsToAsk: up to 6 practical questions a renter could ask the landlord about this clause.
 
 CLAUSE:
 ${clause}
@@ -147,9 +137,8 @@ Answer using ONLY the provided lease text.
 If the lease text explicitly answers the question, confidence MUST be "high".
 If partially answered, "medium".
 If not answered, answer must be "Not specified in the text provided." and confidence "low".
-basedOn MUST contain 1–3 short direct snippets copied from the lease text (<=120 chars each).
-NEVER put "Not specified..." inside basedOn when there is matching text.
-If not answered, basedOn can include: "No clause found about this in provided text".
+basedOn MUST contain 1-3 snippets copied word for word from the lease text (at least 4 words, at most 120 characters each).
+If not answered, basedOn MUST be an empty list.
 
 LEASE TEXT:
 ${text}
@@ -176,79 +165,57 @@ const getResponseText = (response: unknown) => {
   return raw;
 };
 
-const includesPhrase = (items: string[], phrase: string) =>
-  items.some((item) => item.toLowerCase().includes(phrase));
+const asTextList = (value: unknown, maxChars: number): string[] =>
+  (Array.isArray(value) ? value : [])
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter(Boolean)
+    .map((item) => (item.length > maxChars ? item.slice(0, maxChars).trim() : item));
 
-export const extractBasedOnSnippets = (
-  text: string,
-  keywords: string[]
-): string[] => {
-  const lower = text.toLowerCase();
-  let matchIndex = -1;
-  let matchLen = 0;
+const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 
-  for (const keyword of keywords) {
-    const idx = lower.indexOf(keyword.toLowerCase());
-    if (idx !== -1 && (matchIndex === -1 || idx < matchIndex)) {
-      matchIndex = idx;
-      matchLen = keyword.length;
-    }
-  }
+// Ignores case, quote style and dash style. Never changes the length, so a
+// position in the result is the same position in the original.
+const forComparison = (value: string) =>
+  Array.from(value, (char) => {
+    const lower = char.toLowerCase();
+    return lower.length === char.length ? lower : char;
+  })
+    .join("")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
 
-  if (matchIndex === -1) {
-    return [];
-  }
+// "the" or "Rent" is in every lease, so a source that short proves nothing.
+// "Security deposit: $500" is short too, but it has a number.
+const isTooShort = (quote: string) =>
+  quote.split(" ").length < (/\d/.test(quote) ? 2 : 4);
 
-  const snippetStart = Math.max(0, matchIndex - 40);
-  const snippetEnd = Math.min(text.length, matchIndex + matchLen + 60);
-  const snippet = text.slice(snippetStart, snippetEnd).trim();
+const CONTEXT_CHARS = 150;
 
-  const snippets = [snippet];
-  if (snippet.length > 120) {
-    snippets[0] = snippet.slice(0, 120).trim();
-  }
+/**
+ * Finds a quote in the lease and returns it in the lease's own words, with the
+ * text around it, because a quote can leave out the "not" before it. It does not
+ * look for sentence ends: "Sec. 4" looks like one. Returns null if not found.
+ */
+const makeQuoteFinder = (text: string) => {
+  const lease = oneLine(text);
+  const source = forComparison(lease);
+  return (quote: string): string | null => {
+    const wanted = forComparison(oneLine(quote)).replace(/^[\s"'.\u2026]+|[\s"'.\u2026]+$/g, "");
+    if (isTooShort(wanted)) return null;
+    // Whole words only: "able to leave" is not a quote from "unable to leave".
+    let at = source.indexOf(wanted);
+    const isInsideWord = () =>
+      /[\p{L}\p{N}]/u.test((source[at - 1] ?? "") + (source[at + wanted.length] ?? ""));
+    while (at !== -1 && isInsideWord()) at = source.indexOf(wanted, at + 1);
+    if (at === -1) return null;
 
-  return snippets;
-};
-
-export const applyExplainPostValidation = (
-  explanation: string,
-  keyPoints: string[],
-  questionsToAsk: string[]
-) => {
-  const hasWrittenNotice = includesPhrase(keyPoints, "written notice");
-  const hasSixtyDays = includesPhrase(keyPoints, "60 days");
-  const hasTwelveMonths = includesPhrase(keyPoints, "12 months");
-
-  let nextKeyPoints = keyPoints;
-  if (!hasWrittenNotice || !hasSixtyDays || !hasTwelveMonths) {
-    nextKeyPoints = [
-      "Lease renews automatically for 12 months unless you stop it.",
-      "You must give written notice at least 60 days before the end date.",
-      "Missing the deadline may renew your lease for another term.",
-    ];
-  }
-
-  const notSpecifiedText = "not specified in the text provided.";
-  const allNotSpecified =
-    questionsToAsk.length > 0 &&
-    questionsToAsk.every((item) =>
-      item.toLowerCase().includes(notSpecifiedText)
-    );
-
-  let nextQuestions = questionsToAsk;
-  if (allNotSpecified) {
-    nextQuestions = [
-      "How should I deliver written notice (email, mail, certified mail)?",
-      "What happens if I miss the 60-day deadline?",
-      "Will the renewal be month-to-month or a full 12-month term?",
-    ];
-  }
-
-  return {
-    explanation,
-    keyPoints: nextKeyPoints,
-    questionsToAsk: nextQuestions,
+    const quoteEnd = at + wanted.length;
+    // Start and stop at a space, so no word is cut in half.
+    const from = at <= CONTEXT_CHARS ? 0 : Math.min(at, lease.indexOf(" ", at - CONTEXT_CHARS - 1) + 1);
+    const lastSpace = lease.lastIndexOf(" ", quoteEnd + CONTEXT_CHARS);
+    const to = lease.length - quoteEnd <= CONTEXT_CHARS || lastSpace < quoteEnd ? lease.length : lastSpace;
+    return `${from > 0 ? "\u2026" : ""}${lease.slice(from, to)}${to < lease.length ? "\u2026" : ""}`;
   };
 };
 
@@ -285,20 +252,11 @@ export async function generateAnalyzeSummary(
   const raw = getResponseText(response);
 
   const parsed = parsePossiblyFencedJson(raw) as { summaryBullets?: unknown };
-  const bullets = Array.isArray(parsed.summaryBullets)
-    ? parsed.summaryBullets
-    : [];
-
-  const normalized = bullets
-    .map((item) => (typeof item === "string" ? item.trim() : ""))
-    .filter(Boolean)
-    .map((item) => (item.length > 140 ? `${item.slice(0, 140).trim()}` : item));
-
-  while (normalized.length < 3) {
-    normalized.push("Not specified in the text provided.");
+  const finalBullets = asTextList(parsed.summaryBullets, 140).slice(0, 6);
+  if (finalBullets.length === 0) {
+    throw new Error("Gemini returned no summary");
   }
 
-  const finalBullets = normalized.length > 6 ? normalized.slice(0, 6) : normalized;
   setCache(cacheKey, finalBullets);
   return finalBullets;
 }
@@ -344,44 +302,23 @@ export async function generateExplainClause(
   };
 
   const explanation =
-    typeof parsed.explanation === "string" && parsed.explanation.trim()
-      ? parsed.explanation.trim()
-      : "Not specified in the text provided.";
-
-  const keyPoints = Array.isArray(parsed.keyPoints)
-    ? parsed.keyPoints
-        .map((item) => (typeof item === "string" ? item.trim() : ""))
-        .filter(Boolean)
-        .map((item) => (item.length > 120 ? item.slice(0, 120).trim() : item))
-    : [];
-
-  const questionsToAsk = Array.isArray(parsed.questionsToAsk)
-    ? parsed.questionsToAsk
-        .map((item) => (typeof item === "string" ? item.trim() : ""))
-        .filter(Boolean)
-        .map((item) => (item.length > 120 ? item.slice(0, 120).trim() : item))
-    : [];
-
-  while (keyPoints.length < 2) {
-    keyPoints.push("Not specified in the text provided.");
+    typeof parsed.explanation === "string" ? parsed.explanation.trim() : "";
+  if (!explanation) {
+    throw new Error("Gemini returned no explanation");
   }
 
-  while (questionsToAsk.length < 2) {
-    questionsToAsk.push("Not specified in the text provided.");
-  }
-
-  const trimmedExplanation =
-    explanation.length > 700 ? `${explanation.slice(0, 700).trim()}` : explanation;
-
-  const normalized = applyExplainPostValidation(
-    trimmedExplanation,
-    keyPoints.slice(0, 6),
-    questionsToAsk.slice(0, 6)
-  );
+  const normalized = {
+    explanation: explanation.slice(0, 700).trim(),
+    keyPoints: asTextList(parsed.keyPoints, 120).slice(0, 6),
+    questionsToAsk: asTextList(parsed.questionsToAsk, 120).slice(0, 6),
+  };
 
   setCache(cacheKey, normalized);
   return normalized;
 }
+
+export const NOT_FOUND_ANSWER =
+  "We could not find an answer to this in the text you pasted.";
 
 export async function generateLeaseQa(
   args: LeaseQaArgs
@@ -424,94 +361,25 @@ export async function generateLeaseQa(
     basedOn?: unknown;
   };
 
-  const answer =
-    typeof parsed.answer === "string" && parsed.answer.trim()
-      ? parsed.answer.trim()
-      : "Not specified in the text provided.";
+  const answer = typeof parsed.answer === "string" ? parsed.answer.trim() : "";
+  if (!answer) {
+    throw new Error("Gemini returned no answer");
+  }
 
+  // A source is shown to the renter as a quote from their lease, so it has to
+  // be one. An answer with no real quote behind it is a guess: do not show it.
+  const found = asTextList(parsed.basedOn, 600)
+    .map(makeQuoteFinder(args.text))
+    .filter((sentence): sentence is string => sentence !== null);
+  const basedOn = [...new Set(found)].slice(0, 5);
+
+  // A matching quote does not prove the answer, so the AI's "high" is not shown.
   const confidence = asConfidence(parsed.confidence);
 
-  const basedOn = Array.isArray(parsed.basedOn)
-    ? parsed.basedOn
-        .map((item) => (typeof item === "string" ? item.trim() : ""))
-        .filter(Boolean)
-        .map((item) => (item.length > 120 ? item.slice(0, 120).trim() : item))
-    : [];
-
-  const trimmedAnswer =
-    answer.length > 900 ? `${answer.slice(0, 900).trim()}` : answer;
-
-  let normalizedBasedOn = basedOn.slice(0, 5);
-  const notSpecified = "not specified in the text provided.";
-  const hasNotSpecified = normalizedBasedOn.some((item) =>
-    item.toLowerCase().includes(notSpecified)
-  );
-
-  if (normalizedBasedOn.length === 0 || hasNotSpecified) {
-    const snippets = extractBasedOnSnippets(args.text, [
-      "early termination fee",
-      "termination fee",
-      "early termination",
-    ]);
-    if (snippets.length) {
-      normalizedBasedOn = snippets.slice(0, 5);
-    }
-  }
-
-  if (trimmedAnswer.toLowerCase().includes(notSpecified)) {
-    if (normalizedBasedOn.length === 0) {
-      normalizedBasedOn = ["No clause found about this in provided text"];
-    }
-  }
-
-  const questionLower = args.question.toLowerCase();
-  const textLower = args.text.toLowerCase();
-  const leavingEarlyQuestion =
-    questionLower.includes("leave early") ||
-    questionLower.includes("early termination") ||
-    questionLower.includes("terminate early") ||
-    questionLower.includes("break the lease") ||
-    questionLower.includes("breaking the lease");
-
-  const hasEarlyTermination =
-    textLower.includes("early termination") ||
-    textLower.includes("termination fee");
-
-  let normalizedConfidence = confidence;
-  if (leavingEarlyQuestion && hasEarlyTermination) {
-    normalizedConfidence = "high";
-    const snippets = extractBasedOnSnippets(args.text, [
-      "early termination fee",
-      "termination fee",
-      "early termination",
-    ]);
-    if (snippets.length) {
-      const hasEarlySnippet = snippets.some((snippet) =>
-        snippet.toLowerCase().includes("early termination fee")
-      );
-      if (hasEarlySnippet) {
-        normalizedBasedOn = snippets.slice(0, 5);
-      } else if (normalizedBasedOn.length === 0) {
-        normalizedBasedOn = snippets.slice(0, 5);
-      } else if (!normalizedBasedOn.some((item) =>
-        item.toLowerCase().includes("early termination fee")
-      )) {
-        normalizedBasedOn = [...snippets.slice(0, 1), ...normalizedBasedOn].slice(
-          0,
-          5
-        );
-      }
-    }
-  }
-
-  if (normalizedBasedOn.length === 0 && args.text.trim()) {
-    normalizedBasedOn = [args.text.slice(0, 120).trim()];
-  }
-
   const finalResponse = {
-    answer: trimmedAnswer,
-    confidence: normalizedConfidence,
-    basedOn: normalizedBasedOn.slice(0, 5),
+    answer: basedOn.length > 0 ? answer.slice(0, 900).trim() : NOT_FOUND_ANSWER,
+    confidence: basedOn.length === 0 ? ("low" as const) : confidence === "high" ? ("medium" as const) : confidence,
+    basedOn,
   };
   setCache(cacheKey, finalResponse);
   return finalResponse;
