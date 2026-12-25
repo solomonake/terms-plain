@@ -193,9 +193,9 @@ const isTooShort = (quote: string) =>
 const CONTEXT_CHARS = 150;
 
 /**
- * Finds a quote in the lease and returns the lease's own words: the whole
- * sentence, because a quote can leave out the "not" before it. A very long
- * sentence is cut around the quote. Returns null if the quote is not there.
+ * Finds a quote in the lease and returns it in the lease's own words, with the
+ * text around it, because a quote can leave out the "not" before it. It does not
+ * look for sentence ends: "Sec. 4" looks like one. Returns null if not found.
  */
 const makeQuoteFinder = (text: string) => {
   const lease = oneLine(text);
@@ -211,14 +211,11 @@ const makeQuoteFinder = (text: string) => {
     if (at === -1) return null;
 
     const quoteEnd = at + wanted.length;
-    const lastStop = Math.max(...[". ", "! ", "? "].map((mark) => lease.slice(0, at).lastIndexOf(mark)));
-    const start = lastStop === -1 ? 0 : lastStop + 2;
-    const stop = lease.slice(quoteEnd).search(/[.!?](\s|$)/);
-    const end = stop === -1 ? lease.length : quoteEnd + stop + 1;
-
-    const from = Math.max(start, at - CONTEXT_CHARS);
-    const to = Math.min(end, quoteEnd + CONTEXT_CHARS);
-    return `${from > start ? "\u2026" : ""}${lease.slice(from, to).trim()}${to < end ? "\u2026" : ""}`;
+    // Start and stop at a space, so no word is cut in half.
+    const from = at <= CONTEXT_CHARS ? 0 : Math.min(at, lease.indexOf(" ", at - CONTEXT_CHARS - 1) + 1);
+    const lastSpace = lease.lastIndexOf(" ", quoteEnd + CONTEXT_CHARS);
+    const to = lease.length - quoteEnd <= CONTEXT_CHARS || lastSpace < quoteEnd ? lease.length : lastSpace;
+    return `${from > 0 ? "\u2026" : ""}${lease.slice(from, to)}${to < lease.length ? "\u2026" : ""}`;
   };
 };
 
