@@ -84,10 +84,10 @@ describe("generateLeaseQa", () => {
 
     // A matching quote does not prove the answer, so the AI's "high" is not shown.
     expect(result.confidence).toBe("medium");
-    expect(result.basedOn).toEqual([
-      "An early termination fee of two months rent applies.",
-      "Tenant\u2019s pets are allowed.",
-    ]);
+    // The lease is short, so both quotes are shown inside the same text.
+    expect(result.basedOn).toHaveLength(1);
+    expect(result.basedOn[0]).toContain("early termination fee of two months rent applies.");
+    expect(result.basedOn[0]).toContain("Tenant\u2019s pets are allowed.");
   });
 
   it("drops a quote that is not in the lease", async () => {
@@ -99,7 +99,9 @@ describe("generateLeaseQa", () => {
 
     const result = await generateLeaseQa({ question: "How much is rent?", text });
 
-    expect(result.basedOn).toEqual(["Rent is $1,000 per month."]);
+    expect(result.basedOn).toHaveLength(1);
+    expect(result.basedOn[0]).toContain("Rent is $1,000 per month.");
+    expect(result.basedOn[0]).not.toContain("Rent is due on the first.");
   });
 
   it("does not show an answer when no quote is in the lease", async () => {
@@ -140,15 +142,24 @@ describe("generateLeaseQa", () => {
     expect(result.basedOn).toEqual(["Office hours are 9\u20135 daily."]);
   });
 
-  it("shows the whole sentence, so a quote cannot leave out a \"not\"", async () => {
+  it("shows the text around it, so a quote cannot leave out a \"not\"", async () => {
     reply({ answer: "Yes.", confidence: "high", basedOn: ["leave before the end of the lease term"] });
 
-    const result = await generateLeaseQa({
-      question: "Can I go early?",
-      text: "Rent is due monthly. Tenant must not leave before the end of the lease term. Pets are fine.",
-    });
+    const lease = "Rent is due monthly. Tenant must not leave before the end of the lease term. Pets are fine.";
+    const result = await generateLeaseQa({ question: "Can I go early?", text: lease });
 
-    expect(result.basedOn).toEqual(["Tenant must not leave before the end of the lease term."]);
+    expect(result.basedOn).toEqual([lease]);
+  });
+
+  it.each([
+    "Tenant shall not, except under Sec. 4 below, leave before the end of the lease term.",
+    "Under no circumstances may the tenant: 1. Leave before the end of the lease term 2. Sublet.",
+  ])("keeps the words before the quote when a full stop is not a sentence end: %s", async (text) => {
+    reply({ answer: "Yes.", confidence: "high", basedOn: ["leave before the end of the lease term"] });
+
+    const result = await generateLeaseQa({ question: "May I go?", text });
+
+    expect(result.basedOn).toEqual([text]);
   });
 
   it("accepts a real quote longer than 120 characters", async () => {
@@ -158,10 +169,10 @@ describe("generateLeaseQa", () => {
 
     const result = await generateLeaseQa({ question: "How much notice?", text: `${long}. Rent is due.` });
 
-    expect(result.basedOn).toEqual([`${long}.`]);
+    expect(result.basedOn).toEqual([`${long}. Rent is due.`]);
   });
 
-  it("shortens a very long sentence around the quote", async () => {
+  it("shows only the nearby text in a long lease", async () => {
     reply({ answer: "Yes.", confidence: "medium", basedOn: ["cats are allowed inside the home"] });
 
     const filler = "and so on ".repeat(100);
@@ -172,7 +183,7 @@ describe("generateLeaseQa", () => {
 
     expect(result.basedOn[0]).toContain("cats are allowed inside the home");
     expect(result.basedOn[0].length).toBeLessThan(400);
-    expect(result.basedOn[0]).toMatch(/^\u2026.*\u2026$/);
+    expect(result.basedOn[0]).toMatch(/^\u2026(and|so|on) .* (and|so|on)\u2026$/);
   });
 
   it.each(["Security deposit: $500.", "Rent: $1,200/month"])("accepts the short quote %j", async (quote) => {
@@ -183,7 +194,7 @@ describe("generateLeaseQa", () => {
       text: "Security deposit: $500. Rent: $1,200/month",
     });
 
-    expect(result.basedOn).toEqual([quote]);
+    expect(result.basedOn).toEqual(["Security deposit: $500. Rent: $1,200/month"]);
   });
 
   it("does not raise the AI's confidence on questions about leaving early", async () => {
