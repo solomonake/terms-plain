@@ -140,12 +140,11 @@ describe("the server process", () => {
     expect(tooLarge.status).toBe(413);
     await expectAliveAndHealthy("a body over the size limit");
 
-    // No key is set, so the summary is the fixed fallback and no AI call is
-    // made. The point here is only that the same process still does work.
+    // No key is set, so no AI call is made and the server says it has no
+    // result. The point here is that the same process still answers.
     const valid = await request(baseUrl).post("/analyze").send({ text: LEASE });
-    expect(valid.status).toBe(200);
-    expect(Array.isArray(valid.body.summaryBullets)).toBe(true);
-    expect(Array.isArray(valid.body.flags)).toBe(true);
+    expect(valid.status).toBe(503);
+    expect(Object.keys(valid.body)).toEqual(["error"]);
     await expectAliveAndHealthy("a valid request");
   }, 30000);
 });
