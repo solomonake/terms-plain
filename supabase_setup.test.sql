@@ -42,14 +42,15 @@ BEGIN
   ASSERT (SELECT contact FROM public.exit_listings) = 'renter@example.com', 'signed-in readers can see contact';
 END $$;
 
--- The owner hides their listing. Someone else cannot.
+-- The owner hides their listing. Someone else cannot. The WHERE matters: the app sends
+-- one, and only then does Postgres also apply the read rule.
 SET test.user_id = '00000000-0000-0000-0000-000000000002';
-UPDATE public.exit_listings SET status = 'deleted';
+UPDATE public.exit_listings SET status = 'deleted' WHERE id IS NOT NULL;
 SET test.user_id = '00000000-0000-0000-0000-000000000001';
 DO $$ BEGIN
   ASSERT (SELECT status FROM public.exit_listings) = 'active', 'another person cannot hide a listing';
 END $$;
-UPDATE public.exit_listings SET status = 'deleted';
+UPDATE public.exit_listings SET status = 'deleted' WHERE id IS NOT NULL;
 SET test.user_id = '00000000-0000-0000-0000-000000000002';
 DO $$ BEGIN
   ASSERT (SELECT count(*) FROM public.exit_listings) = 0, 'a hidden listing is not shown to other people';
