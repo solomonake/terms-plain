@@ -171,30 +171,54 @@ const asTextList = (value: unknown, maxChars: number): string[] =>
     .filter(Boolean)
     .map((item) => (item.length > maxChars ? item.slice(0, maxChars).trim() : item));
 
-// Same words, ignoring case, line breaks, quote and dash style, and outer punctuation.
+const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+
+// Ignores case, quote style and dash style. Never changes the length, so a
+// position in the result is the same position in the original.
 const forComparison = (value: string) =>
-  value
-    .toLowerCase()
+  Array.from(value, (char) => {
+    const lower = char.toLowerCase();
+    return lower.length === char.length ? lower : char;
+  })
+    .join("")
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[\u2010-\u2015\u2212]/g, "-")
-    .replace(/\s+/g, " ")
-    .replace(/^[\s"'.\u2026]+|[\s"'.\u2026]+$/g, "");
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
 
 // "the" or "Rent" is in every lease, so a source that short proves nothing.
-const MIN_QUOTE_WORDS = 4;
+// "Security deposit: $500" is short too, but it has a number.
+const isTooShort = (quote: string) =>
+  quote.split(" ").length < (/\d/.test(quote) ? 2 : 4);
 
-const isQuoteFrom = (text: string) => {
-  const source = ` ${forComparison(text)} `;
-  return (quote: string) => {
-    const wanted = forComparison(quote);
-    if (wanted.split(" ").length < MIN_QUOTE_WORDS) return false;
+const CONTEXT_CHARS = 150;
+
+/**
+ * Finds a quote in the lease and returns the lease's own words: the whole
+ * sentence, because a quote can leave out the "not" before it. A very long
+ * sentence is cut around the quote. Returns null if the quote is not there.
+ */
+const makeQuoteFinder = (text: string) => {
+  const lease = oneLine(text);
+  const source = forComparison(lease);
+  return (quote: string): string | null => {
+    const wanted = forComparison(oneLine(quote)).replace(/^[\s"'.\u2026]+|[\s"'.\u2026]+$/g, "");
+    if (isTooShort(wanted)) return null;
     // Whole words only: "able to leave" is not a quote from "unable to leave".
-    for (let at = source.indexOf(wanted); at !== -1; at = source.indexOf(wanted, at + 1)) {
-      const around = source[at - 1] + source[at + wanted.length];
-      if (!/[\p{L}\p{N}]/u.test(around)) return true;
-    }
-    return false;
+    let at = source.indexOf(wanted);
+    const isInsideWord = () =>
+      /[\p{L}\p{N}]/u.test((source[at - 1] ?? "") + (source[at + wanted.length] ?? ""));
+    while (at !== -1 && isInsideWord()) at = source.indexOf(wanted, at + 1);
+    if (at === -1) return null;
+
+    const quoteEnd = at + wanted.length;
+    const lastStop = Math.max(...[". ", "! ", "? "].map((mark) => lease.slice(0, at).lastIndexOf(mark)));
+    const start = lastStop === -1 ? 0 : lastStop + 2;
+    const stop = lease.slice(quoteEnd).search(/[.!?](\s|$)/);
+    const end = stop === -1 ? lease.length : quoteEnd + stop + 1;
+
+    const from = Math.max(start, at - CONTEXT_CHARS);
+    const to = Math.min(end, quoteEnd + CONTEXT_CHARS);
+    return `${from > start ? "\u2026" : ""}${lease.slice(from, to).trim()}${to < end ? "\u2026" : ""}`;
   };
 };
 
@@ -347,13 +371,17 @@ export async function generateLeaseQa(
 
   // A source is shown to the renter as a quote from their lease, so it has to
   // be one. An answer with no real quote behind it is a guess: do not show it.
-  const basedOn = asTextList(parsed.basedOn, 120)
-    .filter(isQuoteFrom(args.text))
-    .slice(0, 5);
+  const found = asTextList(parsed.basedOn, 600)
+    .map(makeQuoteFinder(args.text))
+    .filter((sentence): sentence is string => sentence !== null);
+  const basedOn = [...new Set(found)].slice(0, 5);
+
+  // A matching quote does not prove the answer, so the AI's "high" is not shown.
+  const confidence = asConfidence(parsed.confidence);
 
   const finalResponse = {
     answer: basedOn.length > 0 ? answer.slice(0, 900).trim() : NOT_FOUND_ANSWER,
-    confidence: basedOn.length > 0 ? asConfidence(parsed.confidence) : ("low" as const),
+    confidence: basedOn.length === 0 ? ("low" as const) : confidence === "high" ? ("medium" as const) : confidence,
     basedOn,
   };
   setCache(cacheKey, finalResponse);
