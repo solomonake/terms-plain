@@ -28,7 +28,6 @@ export type QaResponse = {
 export type ExitListing = {
   id: string;
   created_at: string;
-  user_id: string;
   city: string;
   state: string;
   neighborhood?: string | null;
@@ -40,6 +39,7 @@ export type ExitListing = {
   housing_type: "apartment" | "house" | "townhouse" | "other";
   description: string;
   reason?: string | null;
-  contact: string;
+  // Only present for signed-in readers.
+  contact?: string;
   status: "active" | "deleted";
 };

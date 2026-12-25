@@ -49,6 +49,21 @@ jobs:
       - name: Run the tests
         run: npm test
 
+  database:
+    name: Check who can read Exit Board contact details
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f supabase_setup.test.sql
+
   frontend:
     name: Build and test renter preview
     runs-on: ubuntu-latest

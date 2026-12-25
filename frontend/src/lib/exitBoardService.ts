@@ -1,13 +1,18 @@
 import { supabase } from "./supabaseClient";
 import type { ExitListing } from "./types";
 
+// What a signed-out visitor may read. Keep in step with the column grant in
+// supabase_setup.sql: asking for any other column fails the whole query.
+const PUBLIC_COLUMNS =
+  "id, created_at, city, state, neighborhood, rent, deposit, lease_end_date, earliest_move_in_date, beds_baths, housing_type, description, reason, status";
+
 export async function fetchActiveListings(): Promise<ExitListing[]> {
   if (!supabase) {
     return [];
   }
   const { data, error } = await supabase
     .from("exit_listings")
-    .select("*")
+    .select(PUBLIC_COLUMNS)
     .eq("status", "active")
     .order("created_at", { ascending: false });
 
@@ -23,12 +28,15 @@ export async function fetchListingById(id: string): Promise<ExitListing | null> 
   if (!supabase) {
     return null;
   }
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
   const { data, error } = await supabase
     .from("exit_listings")
-    .select("*")
+    .select(session ? `${PUBLIC_COLUMNS}, contact` : PUBLIC_COLUMNS)
     .eq("id", id)
     .eq("status", "active")
-    .single();
+    .single<ExitListing>();
 
   if (error) {
     console.error("Error fetching listing:", error);
@@ -39,7 +47,7 @@ export async function fetchListingById(id: string): Promise<ExitListing | null> 
 }
 
 export async function createListing(
-  listing: Omit<ExitListing, "id" | "created_at" | "user_id" | "status">
+  listing: Omit<ExitListing, "id" | "created_at" | "status"> & { contact: string }
 ): Promise<{ data: ExitListing | null; error: any }> {
   if (!supabase) {
     return { data: null, error: { message: "Supabase is not configured." } };
